@@ -5,8 +5,10 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use App\Enums\AppointmentStatus;
+use App\Enums\AppointmentSlotBlockSource;
 use App\Enums\AppointmentSlotStatus;
 
 class AppointmentSlot extends Model
@@ -18,6 +20,7 @@ class AppointmentSlot extends Model
         'start_time',
         'end_time',
         'status',
+        'block_source',
     ];
 
     protected function casts(): array
@@ -25,6 +28,7 @@ class AppointmentSlot extends Model
         return [
             'slot_date' => 'date',
             'status' => AppointmentSlotStatus::class,
+            'block_source' => AppointmentSlotBlockSource::class,
         ];
     }
 

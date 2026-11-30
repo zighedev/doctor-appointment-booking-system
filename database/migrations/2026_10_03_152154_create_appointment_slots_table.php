@@ -23,6 +23,7 @@ return new class extends Migration
             $table->enum('status', ["available","booked","blocked"])
                 ->default('available')
                 ->comment('status=blocked : The doctor has a meeting or a personal matter to attend to.');
+            $table->enum('block_source', ["manual", "schedule"])->nullable();
             $table->timestamps();
             $table->unique(['doctor_id', 'clinic_id', 'slot_date', 'start_time']);//prevents creating the same slot.
             $table->index(['doctor_id', 'clinic_id', 'slot_date', 'status']);
