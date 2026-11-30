@@ -24,7 +24,7 @@ return new class extends Migration
             $table->time('end_time')->nullable();
             $table->string('reason')->nullable();
             $table->timestamps();
-            $table->index(['doctor_id', 'clinic_id', 'exception_date']);
+            $table->unique(['doctor_id', 'clinic_id', 'exception_date']);
         });
 
         Schema::enableForeignKeyConstraints();

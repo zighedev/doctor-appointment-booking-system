@@ -27,7 +27,7 @@ return new class extends Migration
             $table->time('break_end')->nullable();
             $table->boolean('is_active')->default(true);
             $table->timestamps();
-            $table->index(['doctor_id', 'clinic_id', 'day_of_week']);
+            $table->unique(['doctor_id', 'clinic_id', 'day_of_week']);
         });
 
         Schema::enableForeignKeyConstraints();
