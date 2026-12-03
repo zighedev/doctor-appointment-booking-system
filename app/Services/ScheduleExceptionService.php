@@ -98,6 +98,17 @@ class ScheduleExceptionService
 			    }
 			}
 
+			$type = $data['type'] ?? $exception->type;
+
+			if ($type instanceof ScheduleExceptionType) {
+			    $type = $type->value;
+			}
+
+			if ($type === ScheduleExceptionType::CLOSED->value) {
+			    $data['start_time'] = null;
+			    $data['end_time'] = null;
+			}
+
 	        $exception->update($data);
 
 	        $this->slotGenerator->syncDate(
