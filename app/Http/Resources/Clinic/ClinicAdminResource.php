@@ -32,6 +32,7 @@ class ClinicAdminResource extends JsonResource
 
             'booking_confirmation_mode' => $this->booking_confirmation_mode?->value,
             'payment_policy' => $this->payment_policy?->value,
+            'payment_methods' => $this->payment_methods,
             'reschedule_cutoff_hours' => $this->reschedule_cutoff_hours,
             'confirmation_timeout_minutes' => $this->confirmation_timeout_minutes,
             'payment_timeout_minutes' => $this->payment_timeout_minutes,

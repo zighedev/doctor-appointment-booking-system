@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use App\Enums\BookingConfirmationMode;
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentPolicy;
 
 class Clinic extends Model
@@ -26,6 +27,7 @@ class Clinic extends Model
         'longitude',
         'timezone',
         'booking_confirmation_mode',
+        'payment_methods',
         'payment_policy',
         'reschedule_cutoff_hours',
         'confirmation_timeout_minutes',
@@ -38,6 +40,7 @@ class Clinic extends Model
             'latitude' => 'decimal:7',
             'longitude' => 'decimal:7',
             'booking_confirmation_mode' => BookingConfirmationMode::class,
+            'payment_methods' => 'array',
             'payment_policy' => PaymentPolicy::class,
             'reschedule_cutoff_hours' => 'integer',
             'confirmation_timeout_minutes' => 'integer',
@@ -75,6 +78,14 @@ class Clinic extends Model
     public function staff(): HasMany
     {
         return $this->hasMany(ClinicStaff::class);
+    }
+
+
+    // Helper Methods
+
+    public function acceptsPaymentMethod(PaymentMethod $method): bool
+    {
+        return in_array($method->value, $this->payment_methods ?? [], true);
     }
 
 }

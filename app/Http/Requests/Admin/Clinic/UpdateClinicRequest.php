@@ -2,23 +2,23 @@
 
 namespace App\Http\Requests\Admin\Clinic;
 
-use App\Http\Requests\Admin\AdminRequest;
+
 use App\Enums\BookingConfirmationMode;
 use App\Enums\PaymentPolicy;
-use Illuminate\Contracts\Validation\ValidationRule;
+use App\Http\Requests\Admin\AdminRequest;
+use App\Rules\ValidClinicPaymentMethods;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class UpdateClinicRequest extends AdminRequest
 {
-    /**
-     * Get the validation rules that apply to the request.
-     *
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
         $clinic = $this->route('clinic');
+
+        $paymentPolicy = PaymentPolicy::tryFrom(
+            $this->input('payment_policy', $clinic->payment_policy->value)
+        ) ?? $clinic->payment_policy;
 
         return [
 
@@ -48,9 +48,15 @@ class UpdateClinicRequest extends AdminRequest
             'timezone' => ['sometimes', 'nullable', 'timezone'],
             'booking_confirmation_mode' => ['sometimes', Rule::enum(BookingConfirmationMode::class)],
             'payment_policy' => ['sometimes', Rule::enum(PaymentPolicy::class)],
+            'payment_methods' => [
+                Rule::requiredIf($this->exists('payment_policy')),
+                'array',
+                'min:1',
+                new ValidClinicPaymentMethods($paymentPolicy),
+            ],
             'reschedule_cutoff_hours' => ['sometimes', 'integer', 'between:0,168'],
             'confirmation_timeout_minutes' => ['sometimes', 'integer', 'between:5,1440'],
-            'payment_timeout_minutes' => ['sometimes', 'integer', 'between:5,120']
+            'payment_timeout_minutes' => ['sometimes', 'integer', 'between:5,120'],
         ];
     }
 
@@ -72,6 +78,7 @@ class UpdateClinicRequest extends AdminRequest
                     'timezone',
                     'booking_confirmation_mode',
                     'payment_policy',
+                    'payment_methods',
                     'reschedule_cutoff_hours',
                     'confirmation_timeout_minutes',
                     'payment_timeout_minutes',

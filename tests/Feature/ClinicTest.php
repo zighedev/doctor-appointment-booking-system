@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\PaymentPolicy;
 use App\Models\Clinic;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -336,6 +337,7 @@ class ClinicTest extends TestCase
             'country' => 'Algeria',
             'phone' => '0550000001',
             'email' => 'central@example.com',
+            'payment_methods' => ['cash', 'online'],
         ];
 
         $this->actingAs($admin, 'sanctum')
@@ -347,6 +349,10 @@ class ClinicTest extends TestCase
             'name' => 'Central Clinic',
             'city' => 'Setif',
         ]);
+
+        $clinic = Clinic::where('name', 'Central Clinic')->firstOrFail();
+
+        $this->assertSame(['cash', 'online'], $clinic->payment_methods);
     }
 
     #[DataProvider('missingRequiredClinicFieldsProvider')]
@@ -602,6 +608,70 @@ class ClinicTest extends TestCase
         ]);
     }
 
+    public function test_admin_can_update_clinic_payment_methods(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $clinic = Clinic::factory()->create();
+
+        $paymentMethods = ['card', 'online'];
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/admin/clinics/{$clinic->id}", [
+                'payment_methods' => $paymentMethods,
+            ])
+            ->assertOk();
+
+        $clinic->refresh();
+
+        $this->assertSame($paymentMethods, $clinic->payment_methods);
+        $this->assertSame($clinic->payment_policy, $clinic->fresh()->payment_policy);
+    }
+
+    public function test_admin_cannot_update_payment_policy_without_payment_methods(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $clinic = Clinic::factory()->create();
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/admin/clinics/{$clinic->id}", [
+                'payment_policy' => 'online_only',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('payment_methods');
+    }
+
+    public function test_admin_can_update_payment_policy_with_compatible_payment_methods(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $clinic = Clinic::factory()->create();
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/admin/clinics/{$clinic->id}", [
+                'payment_policy' => 'online_only',
+                'payment_methods' => ['online', 'bank_transfer'],
+            ])
+            ->assertOk();
+
+        $clinic->refresh();
+
+        $this->assertSame(PaymentPolicy::ONLINE_ONLY, $clinic->payment_policy);
+        $this->assertSame(['online', 'bank_transfer'], $clinic->payment_methods);
+    }
+
+    public function test_admin_cannot_update_payment_policy_with_incompatible_payment_methods(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $clinic = Clinic::factory()->create();
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/admin/clinics/{$clinic->id}", [
+                'payment_policy' => 'online_only',
+                'payment_methods' => ['cash', 'card'],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('payment_methods');
+    }
+
     public function test_admin_can_update_clinic_without_changing_its_contact_details(): void
     {
         $admin = User::factory()->admin()->create();
@@ -614,11 +684,15 @@ class ClinicTest extends TestCase
         $this->actingAs($admin, 'sanctum')
             ->patchJson("/api/admin/clinics/{$clinic->id}", [
                 'name' => 'Updated Clinic',
-                'phone' => '0667000001',
-                'email' => 'clinic@example.com',
             ])
-            ->assertOk()
-            ->assertJsonPath('data.name', 'Updated Clinic');
+            ->assertOk();
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $clinic->id,
+            'name' => 'Updated Clinic',
+            'phone' => '0667000001',
+            'email' => 'clinic@example.com',
+        ]);
     }
 
     #[DataProvider('duplicateClinicContactProvider')]
@@ -759,6 +833,10 @@ class ClinicTest extends TestCase
         foreach ($users as $user) {
             $this->actingAs($user, 'sanctum')
                 ->getJson('/api/admin/clinics')
+                ->assertForbidden();
+
+            $this->actingAs($user, 'sanctum')
+                ->getJson("/api/admin/clinics/{$clinic->id}")
                 ->assertForbidden();
 
             $this->actingAs($user, 'sanctum')

@@ -24,7 +24,11 @@ class ClinicFactory extends Factory
             'country' => fake()->country(),
             'latitude' => fake()->latitude(),
             'longitude' => fake()->longitude(),
-            'timezone' => 'Africa/Algiers'
+            'timezone' => 'Africa/Algiers',
+            'payment_methods' => [
+                'online', 
+                fake()->randomElement(['cash', 'card', 'bank_transfer'])
+            ],
         ];
     }
 

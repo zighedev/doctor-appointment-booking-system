@@ -32,6 +32,8 @@ return new class extends Migration
                 'manual_confirmation',
             ])->default('auto_confirm');
 
+            $table->json('payment_methods');
+            
             $table->enum('payment_policy', [
                 'pay_at_clinic',
                 'online_only',
