@@ -21,6 +21,19 @@ class ScheduleExceptionService
     {
 	    return DB::transaction(function () use ($doctor, $clinic, $data) {
 
+	    	$exceptionDate = Carbon::parse(
+			    $data['exception_date'],
+			    $clinic->timezone
+			)->startOfDay();
+
+			$today = Carbon::today($clinic->timezone);
+
+			if ($exceptionDate->lt($today)) {
+			    throw new \InvalidArgumentException(
+			        'The exception date cannot be in the past.'
+			    );
+			}
+
 			$type = $data['type'] instanceof ScheduleExceptionType
 			    ? $data['type']
 			    : ScheduleExceptionType::from($data['type']);
@@ -29,7 +42,7 @@ class ScheduleExceptionService
 			    $hasActiveSchedule = DoctorSchedule::query()
 			        ->where('doctor_id', $doctor->id)
 			        ->where('clinic_id', $clinic->id)
-			        ->where('day_of_week', Carbon::parse($data['exception_date'])->dayOfWeekIso)
+			        ->where('day_of_week', $exceptionDate->dayOfWeekIso)
 			        ->where('is_active', true)
 			        ->exists();
 
@@ -66,7 +79,7 @@ class ScheduleExceptionService
 
 	        if (
 			    isset($data['exception_date'])
-			    && Carbon::parse($data['exception_date'])->toDateString()
+			    && Carbon::parse($data['exception_date'], $exception->clinic->timezone)->toDateString()
 			        !== $exception->exception_date->toDateString()
 			) {
 			    throw new \InvalidArgumentException(
@@ -86,7 +99,10 @@ class ScheduleExceptionService
 			        ->where('clinic_id', $exception->clinic_id)
 			        ->where(
 			            'day_of_week',
-			            Carbon::parse($exception->exception_date)->dayOfWeekIso
+			            Carbon::parse(
+						    $exception->exception_date->toDateString(),
+						    $exception->clinic->timezone
+						)->dayOfWeekIso
 			        )
 			        ->where('is_active', true)
 			        ->exists();
@@ -98,13 +114,7 @@ class ScheduleExceptionService
 			    }
 			}
 
-			$type = $data['type'] ?? $exception->type;
-
-			if ($type instanceof ScheduleExceptionType) {
-			    $type = $type->value;
-			}
-
-			if ($type === ScheduleExceptionType::CLOSED->value) {
+			if ($type === ScheduleExceptionType::CLOSED) {
 			    $data['start_time'] = null;
 			    $data['end_time'] = null;
 			}

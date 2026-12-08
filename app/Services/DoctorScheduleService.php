@@ -30,7 +30,7 @@ class DoctorScheduleService
 
             $schedule->save();
 
-            $startDate = Carbon::tomorrow();
+            $startDate = Carbon::tomorrow($clinic->timezone);
             $endDate = $startDate->copy()->addDays(29);
 
             for ($date = $startDate->copy(); $date->lte($endDate); $date->addDay()) {
@@ -60,7 +60,11 @@ class DoctorScheduleService
                     ->where('doctor_id', $schedule->doctor_id)
                     ->where('clinic_id', $schedule->clinic_id)
                     ->where('type', ScheduleExceptionType::SPECIAL_HOURS->value)
-                    ->whereDate('exception_date', '>', Carbon::today()->toDateString())
+                    ->whereDate(
+                        'exception_date', 
+                        '>', 
+                        Carbon::today()->toDateString($schedule->clinic->timezone)
+                    )
                     ->get(['exception_date'])
                     ->contains(
                         fn ($exception) =>
@@ -83,7 +87,11 @@ class DoctorScheduleService
                     ->where('doctor_id', $schedule->doctor_id)
                     ->where('clinic_id', $schedule->clinic_id)
                     ->where('type', ScheduleExceptionType::SPECIAL_HOURS->value)
-                    ->whereDate('exception_date', '>', Carbon::today()->toDateString())
+                    ->whereDate(
+                        'exception_date', 
+                        '>', 
+                        Carbon::today($schedule->clinic->timezone)->toDateString()
+                    )
                     ->get(['exception_date'])
                     ->contains(
                         fn ($exception) =>
@@ -108,7 +116,7 @@ class DoctorScheduleService
                 $schedule->day_of_week,
             ]);
 
-            $startDate = Carbon::tomorrow();
+            $startDate = Carbon::tomorrow($schedule->clinic->timezone);
             $endDate = $startDate->copy()->addDays(29);
 
             for ($date = $startDate->copy(); $date->lte($endDate); $date->addDay()) {
@@ -134,11 +142,19 @@ class DoctorScheduleService
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if (! $schedule->is_active) {
+                return;
+            }
+
             $hasFutureSpecialHours = ScheduleException::query()
                 ->where('doctor_id', $schedule->doctor_id)
                 ->where('clinic_id', $schedule->clinic_id)
                 ->where('type', ScheduleExceptionType::SPECIAL_HOURS->value)
-                ->whereDate('exception_date', '>', Carbon::today()->toDateString())
+                ->whereDate(
+                    'exception_date', 
+                    '>', 
+                    Carbon::today($schedule->clinic->timezone)->toDateString()
+                )
                 ->get(['exception_date'])
                 ->contains(
                     fn ($exception) =>
@@ -155,7 +171,7 @@ class DoctorScheduleService
                 'is_active' => false,
             ]);
 
-            $startDate = Carbon::tomorrow();
+            $startDate = Carbon::tomorrow($schedule->clinic->timezone);
             $endDate = $startDate->copy()->addDays(29);
 
             for ($date = $startDate->copy(); $date->lte($endDate); $date->addDay())
