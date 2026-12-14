@@ -17,7 +17,7 @@ return new class extends Migration
             $table->foreignId('new_slot_id')->constrained('appointment_slots')->restrictOnDelete();
             $table->foreignId('changed_by_id')->nullable()->constrained('users')->nullOnDelete();
 
-            $table->string('reason')->nullable();
+            $table->text('reason')->nullable();
             $table->timestamps();
 
             $table->index(['appointment_id', 'created_at']);
