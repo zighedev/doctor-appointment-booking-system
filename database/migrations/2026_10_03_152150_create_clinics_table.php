@@ -41,6 +41,7 @@ return new class extends Migration
             ])->default('online_or_clinic');
 
             $table->unsignedSmallInteger('reschedule_cutoff_hours')->default(2);
+            $table->unsignedSmallInteger('cancellation_cutoff_hours')->default(2);
             $table->unsignedSmallInteger('confirmation_timeout_minutes')->default(30);
             $table->unsignedSmallInteger('payment_timeout_minutes')->default(15);
 

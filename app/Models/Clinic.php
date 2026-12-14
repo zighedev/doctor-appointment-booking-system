@@ -30,6 +30,7 @@ class Clinic extends Model
         'payment_methods',
         'payment_policy',
         'reschedule_cutoff_hours',
+        'cancellation_cutoff_hours',
         'confirmation_timeout_minutes',
         'payment_timeout_minutes',
     ];
@@ -43,6 +44,7 @@ class Clinic extends Model
             'payment_methods' => 'array',
             'payment_policy' => PaymentPolicy::class,
             'reschedule_cutoff_hours' => 'integer',
+            'cancellation_cutoff_hours' => 'integer',
             'confirmation_timeout_minutes' => 'integer',
             'payment_timeout_minutes' => 'integer',
             'is_active' => 'boolean',

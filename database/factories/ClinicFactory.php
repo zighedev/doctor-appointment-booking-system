@@ -29,6 +29,8 @@ class ClinicFactory extends Factory
                 'online', 
                 fake()->randomElement(['cash', 'card', 'bank_transfer'])
             ],
+            'reschedule_cutoff_hours' => 2,
+            'cancellation_cutoff_hours' => 2,
         ];
     }
 
