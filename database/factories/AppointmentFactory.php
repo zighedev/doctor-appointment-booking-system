@@ -20,6 +20,8 @@ class AppointmentFactory extends Factory
             'appointment_slot_id' => AppointmentSlot::factory(),
             'patient_id' => Patient::factory(),
             'status' => AppointmentStatus::PENDING->value,
+            'payment_method' => fake()->randomElement(['cash', 'card', 'online', 'bank_transfer']),
+            'consultation_fee' => fake()->numberBetween(0, 5000),
             'reason' => fake()->optional()->sentence(),
             'patient_notes' => fake()->optional()->paragraph(),
         ];

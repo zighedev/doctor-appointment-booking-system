@@ -31,6 +31,16 @@ return new class extends Migration
                 'no_show',
             ])->default('pending');
 
+            $table->enum('payment_method', [
+                'cash',
+                'card',
+                'online',
+                'bank_transfer',
+            ]);
+
+            $table->decimal('consultation_fee', 10, 2)
+                ->comment('Snapshot of the consultation fee at booking time, preserving the agreed price if the price changed later.');
+
             $table->text('reason')->nullable();
             $table->text('patient_notes')->nullable();
             $table->text('doctor_notes')->nullable();

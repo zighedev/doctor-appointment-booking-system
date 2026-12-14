@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use App\Enums\AppointmentStatus;
+use App\Enums\PaymentMethod;
 
 class Appointment extends Model
 {
@@ -15,6 +16,8 @@ class Appointment extends Model
 
     protected $fillable = [
         'status',
+        'payment_method',
+        'consultation_fee',
         'reason',
         'patient_notes',
         'doctor_notes',
@@ -32,6 +35,8 @@ class Appointment extends Model
     {
         return [
             'status' => AppointmentStatus::class,
+            'payment_method' => PaymentMethod::class,
+            'consultation_fee' => 'decimal:2',
             'expires_at' => 'datetime',
             'confirmed_at' => 'datetime',
             'cancelled_at' => 'datetime',
@@ -75,9 +80,9 @@ class Appointment extends Model
     }
 
     public function reschedulings(): HasMany
-{
-    return $this->hasMany(AppointmentRescheduling::class);
-}
+    {
+        return $this->hasMany(AppointmentRescheduling::class);
+    }
 
 
 
