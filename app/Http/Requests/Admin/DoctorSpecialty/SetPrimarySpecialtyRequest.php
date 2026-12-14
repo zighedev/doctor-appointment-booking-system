@@ -6,7 +6,7 @@ use App\Http\Requests\Admin\AdminRequest;
 
 use Illuminate\Validation\Rule;
 
-class setPrimarySpecialtyRequest extends AdminRequest
+class SetPrimarySpecialtyRequest extends AdminRequest
 {
     
     public function rules(): array
