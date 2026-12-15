@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\AppointmentSlotStatus;
 use App\Enums\AppointmentSlotBlockSource;
 use App\Enums\AppointmentStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\ScheduleExceptionType;
 use App\Models\Appointment;
 use App\Models\AppointmentSlot;
@@ -468,6 +469,7 @@ class AppointmentSlotGeneratorTest extends TestCase
     {
         $doctor = Doctor::factory()->create();
         $clinic = Clinic::factory()->create();
+        $patient = Patient::factory()->create();
 
         $doctor->clinics()->attach($clinic->id, [
             'consultation_fee' => 1000,
@@ -503,6 +505,11 @@ class AppointmentSlotGeneratorTest extends TestCase
             'status' => AppointmentSlotStatus::BOOKED,
         ]);
 
+        Appointment::factory()->confirmed()->create([
+            'appointment_slot_id' => $slot->id,
+            'patient_id' => $patient->id,
+        ]);
+
         // Shorten the weekly schedule so the booked slot is outside working hours.
         $schedule->update([
             'start_time' => '10:00',
@@ -519,10 +526,274 @@ class AppointmentSlotGeneratorTest extends TestCase
         ]);
     }
 
+    public function test_it_reactivates_orphaned_booked_slots_when_the_schedule_allows_them(): void
+    {
+        $doctor = Doctor::factory()->create();
+        $clinic = Clinic::factory()->create();
+
+        $doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $date = now()->next('Monday')->toDateString();
+
+        $schedule = new DoctorSchedule([
+            'day_of_week' => 1,
+            'start_time' => '09:00',
+            'end_time' => '11:00',
+            'slot_duration_minutes' => 30,
+            'is_active' => true,
+        ]);
+
+        $schedule->doctor()->associate($doctor);
+        $schedule->clinic()->associate($clinic);
+        $schedule->save();
+
+        // Create a booked slot without an associated appointment.
+        $slot = new AppointmentSlot([
+            'slot_date' => $date,
+            'start_time' => '09:00:00',
+            'end_time' => '09:30:00',
+            'status' => AppointmentSlotStatus::BOOKED,
+        ]);
+
+        $slot->doctor()->associate($doctor);
+        $slot->clinic()->associate($clinic);
+        $slot->save();
+
+        app(AppointmentSlotGenerator::class)->syncDate(
+            $doctor->id,
+            $clinic->id,
+            $date
+        );
+
+        $this->assertDatabaseHas('appointment_slots', [
+            'id' => $slot->id,
+            'status' => 'available',
+            'block_source' => null,
+        ]);
+    }
+
+    public function test_it_blocks_orphaned_booked_slots_when_no_active_schedule_exists(): void
+    {
+        $doctor = Doctor::factory()->create();
+        $clinic = Clinic::factory()->create();
+
+        $doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $date = now()->next('Monday')->toDateString();
+
+        // Create a booked slot without an associated appointment.
+        $slot = new AppointmentSlot([
+            'slot_date' => $date,
+            'start_time' => '09:00:00',
+            'end_time' => '09:30:00',
+            'status' => AppointmentSlotStatus::BOOKED,
+        ]);
+
+        $slot->doctor()->associate($doctor);
+        $slot->clinic()->associate($clinic);
+        $slot->save();
+
+        app(AppointmentSlotGenerator::class)->syncDate(
+            $doctor->id,
+            $clinic->id,
+            $date
+        );
+
+        $this->assertDatabaseHas('appointment_slots', [
+            'id' => $slot->id,
+            'status' => AppointmentSlotStatus::BLOCKED,
+            'block_source' => AppointmentSlotBlockSource::SCHEDULE,
+        ]);
+    }
+
+    public function test_it_blocks_orphaned_booked_slots_when_schedule_exception_is_closed(): void
+    {
+        $doctor = Doctor::factory()->create();
+        $clinic = Clinic::factory()->create();
+
+        $doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $date = now()->next('Monday')->toDateString();
+
+        $schedule = new DoctorSchedule([
+            'day_of_week' => 1,
+            'start_time' => '09:00',
+            'end_time' => '11:00',
+            'slot_duration_minutes' => 30,
+            'is_active' => true,
+        ]);
+
+        $schedule->doctor()->associate($doctor);
+        $schedule->clinic()->associate($clinic);
+        $schedule->save();
+
+        $exception = new ScheduleException([
+            'exception_date' => $date,
+            'type' => ScheduleExceptionType::CLOSED,
+        ]);
+
+        $exception->doctor()->associate($doctor);
+        $exception->clinic()->associate($clinic);
+        $exception->save();
+
+        // Create a booked slot without an associated appointment.
+        $slot = new AppointmentSlot([
+            'slot_date' => $date,
+            'start_time' => '09:00:00',
+            'end_time' => '09:30:00',
+            'status' => AppointmentSlotStatus::BOOKED,
+        ]);
+
+        $slot->doctor()->associate($doctor);
+        $slot->clinic()->associate($clinic);
+        $slot->save();
+
+        app(AppointmentSlotGenerator::class)->syncDate(
+            $doctor->id,
+            $clinic->id,
+            $date
+        );
+
+        $this->assertDatabaseHas('appointment_slots', [
+            'id' => $slot->id,
+            'status' => AppointmentSlotStatus::BLOCKED,
+            'block_source' => AppointmentSlotBlockSource::SCHEDULE,
+        ]);
+    }
+
+    public function test_it_does_not_reactivate_orphaned_booked_slots_that_overlap_with_manually_blocked_slots(): void
+    {
+        $doctor = Doctor::factory()->create();
+        $clinic = Clinic::factory()->create();
+
+        $doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $date = now()->next('Monday')->toDateString();
+
+        $schedule = new DoctorSchedule([
+            'day_of_week' => 1,
+            'start_time' => '09:00',
+            'end_time' => '11:00',
+            'slot_duration_minutes' => 30,
+            'is_active' => true,
+        ]);
+
+        $schedule->doctor()->associate($doctor);
+        $schedule->clinic()->associate($clinic);
+        $schedule->save();
+
+        // Create a booked slot without an associated appointment.
+        $slot = new AppointmentSlot([
+            'slot_date' => $date,
+            'start_time' => '09:00:00',
+            'end_time' => '09:30:00',
+            'status' => AppointmentSlotStatus::BOOKED,
+        ]);
+
+        $slot->doctor()->associate($doctor);
+        $slot->clinic()->associate($clinic);
+        $slot->save();
+
+        AppointmentSlot::factory()->blocked()->create([
+            'doctor_id' => $doctor->id,
+            'clinic_id' => $clinic->id,
+            'slot_date' => $date,
+            'start_time' => '09:15:00',
+            'end_time' => '10:00:00',
+            'block_source' => AppointmentSlotBlockSource::MANUAL,
+        ]);
+
+        app(AppointmentSlotGenerator::class)->syncDate(
+            $doctor->id,
+            $clinic->id,
+            $date
+        );
+
+        $this->assertDatabaseHas('appointment_slots', [
+            'id' => $slot->id,
+            'status' => AppointmentSlotStatus::BLOCKED,
+            'block_source' => AppointmentSlotBlockSource::SCHEDULE,
+        ]);
+    }
+
+    public function test_it_does_not_reactivate_overlapping_orphaned_booked_slots(): void
+    {
+        $doctor = Doctor::factory()->create();
+        $clinic = Clinic::factory()->create();
+
+        $doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $date = now()->next('Monday')->toDateString();
+
+        $schedule = new DoctorSchedule([
+            'day_of_week' => 1,
+            'start_time' => '09:00',
+            'end_time' => '11:00',
+            'slot_duration_minutes' => 45,
+            'is_active' => true,
+        ]);
+
+        $schedule->doctor()->associate($doctor);
+        $schedule->clinic()->associate($clinic);
+        $schedule->save();
+
+        // Create 02 booked slots without an associated appointment.
+        $slot_A = new AppointmentSlot([
+            'slot_date' => $date,
+            'start_time' => '09:00:00',
+            'end_time' => '09:45:00',
+            'status' => AppointmentSlotStatus::BOOKED,
+        ]);
+
+        $slot_A->doctor()->associate($doctor);
+        $slot_A->clinic()->associate($clinic);
+        $slot_A->save();
+
+        $slot_B = new AppointmentSlot([
+            'slot_date' => $date,
+            'start_time' => '09:15:00',
+            'end_time' => '10:00:00',
+            'status' => AppointmentSlotStatus::BOOKED,
+        ]);
+
+        $slot_B->doctor()->associate($doctor);
+        $slot_B->clinic()->associate($clinic);
+        $slot_B->save();
+
+        app(AppointmentSlotGenerator::class)->syncDate(
+            $doctor->id,
+            $clinic->id,
+            $date
+        );
+
+        $availableCount = AppointmentSlot::query()
+            ->whereIn('id', [$slot_A->id, $slot_B->id])
+            ->where('status', AppointmentSlotStatus::AVAILABLE)
+            ->count();
+
+        $this->assertSame(1, $availableCount);
+    }
+
     public function test_it_does_not_generate_slots_that_overlap_with_existing_booked_slots(): void
     {
         $doctor = Doctor::factory()->create();
         $clinic = Clinic::factory()->create();
+        $patient = Patient::factory()->create();
 
         $doctor->clinics()->attach($clinic->id, [
             'consultation_fee' => 1000,
@@ -554,6 +825,11 @@ class AppointmentSlotGeneratorTest extends TestCase
         $bookedSlot->doctor()->associate($doctor);
         $bookedSlot->clinic()->associate($clinic);
         $bookedSlot->save();
+
+        Appointment::factory()->confirmed()->create([
+            'appointment_slot_id' => $bookedSlot->id,
+            'patient_id' => $patient->id,
+        ]);
 
         $createdSlots = app(AppointmentSlotGenerator::class)->syncDate(
             $doctor->id,
@@ -966,6 +1242,8 @@ class AppointmentSlotGeneratorTest extends TestCase
 
         $appointment = new Appointment([
             'status' => AppointmentStatus::CONFIRMED,
+            'payment_method' => PaymentMethod::CASH,
+            'consultation_fee' => 1000,
         ]);
 
         $appointment->patient()->associate($patient);
@@ -1031,6 +1309,8 @@ class AppointmentSlotGeneratorTest extends TestCase
 
         $appointment = new Appointment([
             'status' => AppointmentStatus::CANCELLED,
+            'payment_method' => PaymentMethod::CASH,
+            'consultation_fee' => 1000,
         ]);
 
         $appointment->patient()->associate($patient);

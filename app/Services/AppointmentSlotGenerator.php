@@ -14,6 +14,11 @@ use InvalidArgumentException;
 
 class AppointmentSlotGenerator
 {
+    public function __construct(
+        private DoctorClinicLockService $doctorClinicLockService
+    ){}
+
+
     /**
      * Generate appointment slots for the given date range.
      */
@@ -72,6 +77,8 @@ class AppointmentSlotGenerator
 
         return DB::transaction(function () use ($doctorId, $clinicId, $date) {
 
+            $this->doctorClinicLockService->lock($doctorId, $clinicId);
+
             // Retrieve the active weekly schedule for this doctor, clinic, and weekday.
             $schedule = DoctorSchedule::query()
                 ->where('doctor_id', $doctorId)
@@ -98,6 +105,12 @@ class AppointmentSlotGenerator
                         'block_source' => AppointmentSlotBlockSource::SCHEDULE->value,
                     ]);
 
+                $this->blockOrphanedBookedSlots(
+                    $doctorId,
+                    $clinicId,
+                    $date->toDateString()
+                );
+
                 return 0;
             }
 
@@ -119,6 +132,12 @@ class AppointmentSlotGenerator
                     'status' => AppointmentSlotStatus::BLOCKED->value,
                     'block_source' => AppointmentSlotBlockSource::SCHEDULE->value,
                 ]);
+
+                $this->blockOrphanedBookedSlots(
+                    $doctorId,
+                    $clinicId,
+                    $date->toDateString()
+                );
 
                 return 0;
             }
@@ -198,6 +217,83 @@ class AppointmentSlotGenerator
 
             // Index desired slots by their start time for efficient lookup.
             $desiredSlotsByStartTime = collect($desiredSlots)->keyBy('start_time');
+
+            $orphanedBookedSlots = AppointmentSlot::query()
+                ->where('doctor_id', $doctorId)
+                ->where('clinic_id', $clinicId)
+                ->whereDate('slot_date', $date->toDateString())
+                ->where('status', AppointmentSlotStatus::BOOKED->value)
+                ->whereDoesntHave('appointment', function ($query) {
+                    $query->whereIn('status', [
+                        AppointmentStatus::PENDING->value,
+                        AppointmentStatus::AWAITING_PAYMENT->value,
+                        AppointmentStatus::CONFIRMED->value,
+                        AppointmentStatus::CHECKED_IN->value,
+                        AppointmentStatus::IN_PROGRESS->value,
+                    ]);
+                })
+                ->get();
+
+            AppointmentSlot::query()
+                ->whereIn('id', $orphanedBookedSlots->pluck('id'))
+                ->update([
+                    'status' => AppointmentSlotStatus::BLOCKED,
+                    'block_source' => AppointmentSlotBlockSource::SCHEDULE,
+                ]);
+
+            $orphanedBookedSlots->each->refresh();
+
+            foreach ($orphanedBookedSlots as $bookedSlot) {
+                $desiredSlot = $desiredSlotsByStartTime->get($bookedSlot->start_time);
+
+                if (! $desiredSlot) {
+                    $bookedSlot->update([
+                        'status' => AppointmentSlotStatus::BLOCKED,
+                        'block_source' => AppointmentSlotBlockSource::SCHEDULE,
+                    ]);
+
+                    continue;
+                }
+
+                $hasOverlap = AppointmentSlot::query()
+                    ->where('doctor_id', $doctorId)
+                    ->where('clinic_id', $clinicId)
+                    ->whereDate('slot_date', $date->toDateString())
+                    ->where('id', '!=', $bookedSlot->id)
+                    ->where(function ($query) {
+                        $query->where('status', '!=', AppointmentSlotStatus::BLOCKED->value)
+                            ->orWhereNull('block_source')
+                            ->orWhere('block_source', AppointmentSlotBlockSource::MANUAL->value)
+                            ->orWhereHas('appointment', function ($appointmentQuery) {
+                                $appointmentQuery->whereIn('status', [
+                                    AppointmentStatus::PENDING->value,
+                                    AppointmentStatus::AWAITING_PAYMENT->value,
+                                    AppointmentStatus::CONFIRMED->value,
+                                    AppointmentStatus::CHECKED_IN->value,
+                                    AppointmentStatus::IN_PROGRESS->value,
+                                ]);
+                            });
+                    })
+                    ->where('start_time', '<', $desiredSlot['end_time'])
+                    ->where('end_time', '>', $desiredSlot['start_time'])
+                    ->exists();
+
+                if ($hasOverlap) {
+                    $bookedSlot->update([
+                        'status' => AppointmentSlotStatus::BLOCKED,
+                        'block_source' => AppointmentSlotBlockSource::SCHEDULE,
+                    ]);
+
+                    continue;
+                }
+
+                $bookedSlot->update([
+                    'end_time' => $desiredSlot['end_time'],
+                    'status' => AppointmentSlotStatus::AVAILABLE,
+                    'block_source' => null,
+                ]);
+
+            }
 
             // Retrieve all currently available slots for this date.
             $existingSlots = AppointmentSlot::query()
@@ -388,4 +484,26 @@ class AppointmentSlotGenerator
         });
     }
 
+
+    private function blockOrphanedBookedSlots(int $doctorId, int $clinicId, string $date): void
+    {
+        AppointmentSlot::query()
+            ->where('doctor_id', $doctorId)
+            ->where('clinic_id', $clinicId)
+            ->whereDate('slot_date', $date)
+            ->where('status', AppointmentSlotStatus::BOOKED->value)
+            ->whereDoesntHave('appointment', function ($query) {
+                $query->whereIn('status', [
+                    AppointmentStatus::PENDING->value,
+                    AppointmentStatus::AWAITING_PAYMENT->value,
+                    AppointmentStatus::CONFIRMED->value,
+                    AppointmentStatus::CHECKED_IN->value,
+                    AppointmentStatus::IN_PROGRESS->value,
+                ]);
+            })
+            ->update([
+                'status' => AppointmentSlotStatus::BLOCKED->value,
+                'block_source' => AppointmentSlotBlockSource::SCHEDULE->value,
+            ]);
+    }
 }
