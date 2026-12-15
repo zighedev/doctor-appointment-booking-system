@@ -13,13 +13,16 @@ use Illuminate\Support\Facades\DB;
 class ScheduleExceptionService
 {
     public function __construct(
-    	private AppointmentSlotGenerator $slotGenerator
+    	private AppointmentSlotGenerator $slotGenerator,
+    	private DoctorClinicLockService $doctorClinicLockService
     ) {}
 
 
     public function create(Doctor $doctor, Clinic $clinic, array $data): ScheduleException
     {
 	    return DB::transaction(function () use ($doctor, $clinic, $data) {
+
+	    	$this->doctorClinicLockService->lock($doctor->id, $clinic->id);
 
 	    	$exceptionDate = Carbon::parse(
 			    $data['exception_date'],
@@ -73,9 +76,22 @@ class ScheduleExceptionService
     public function update(ScheduleException $exception, array $data): ScheduleException
     {
     	return DB::transaction(function () use ($exception, $data) {
-	        $exception = ScheduleException::query()
-	            ->lockForUpdate()
-	            ->findOrFail($exception->id);
+
+    		// Read identifiers without acquiring a row lock.
+		    $exceptionReference = ScheduleException::query()
+		        ->select(['id', 'doctor_id', 'clinic_id'])
+		        ->findOrFail($exception->id);
+
+		    // Lock the doctor-clinic association first.
+		    $this->doctorClinicLockService->lock(
+		        $exceptionReference->doctor_id,
+		        $exceptionReference->clinic_id
+		    );
+
+		    // Lock the exception after the association.
+		    $exception = ScheduleException::query()
+		        ->lockForUpdate()
+		        ->findOrFail($exceptionReference->id);
 
 	        if (
 			    isset($data['exception_date'])
@@ -134,9 +150,22 @@ class ScheduleExceptionService
     public function delete(ScheduleException $exception): void
 	{
 	    DB::transaction(function () use ($exception) {
-	        $exception = ScheduleException::query()
-	            ->lockForUpdate()
-	            ->findOrFail($exception->id);
+	        
+	        // Read identifiers without acquiring a row lock.
+		    $exceptionReference = ScheduleException::query()
+		        ->select(['id', 'doctor_id', 'clinic_id'])
+		        ->findOrFail($exception->id);
+
+		    // Lock the doctor-clinic association first.
+		    $this->doctorClinicLockService->lock(
+		        $exceptionReference->doctor_id,
+		        $exceptionReference->clinic_id
+		    );
+
+		    // Lock the exception after the association.
+		    $exception = ScheduleException::query()
+		        ->lockForUpdate()
+		        ->findOrFail($exceptionReference->id);
 
 	        $doctorId = $exception->doctor_id;
 	        $clinicId = $exception->clinic_id;
