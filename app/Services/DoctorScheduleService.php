@@ -15,13 +15,16 @@ class DoctorScheduleService
 {
 
     public function __construct(
-        private AppointmentSlotGenerator $slotGenerator
-    ){}
+        private AppointmentSlotGenerator $slotGenerator,
+        private DoctorClinicLockService $doctorClinicLockService
+    ) {}
 
 
     public function create(Doctor $doctor, Clinic $clinic, array $data): DoctorSchedule
     {
         return DB::transaction(function () use ($doctor, $clinic, $data) {
+
+            $this->doctorClinicLockService->lock($doctor->id, $clinic->id);
 
             $schedule = new DoctorSchedule($data);
 
@@ -47,8 +50,20 @@ class DoctorScheduleService
     {
         return DB::transaction(function () use ($schedule, $data) {
 
+            // Read identifiers without acquiring a row lock.
+            $scheduleReference = DoctorSchedule::query()
+                ->select(['id', 'doctor_id', 'clinic_id'])
+                ->findOrFail($schedule->id);
+
+            // Lock the doctor-clinic association first.
+            $this->doctorClinicLockService->lock(
+                $scheduleReference->doctor_id,
+                $scheduleReference->clinic_id
+            );
+
+            // Lock the schedule after the association.
             $schedule = DoctorSchedule::query()
-                ->whereKey($schedule->id)
+                ->whereKey($scheduleReference->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
@@ -137,8 +152,20 @@ class DoctorScheduleService
     {
         DB::transaction(function () use ($schedule) {
 
+            // Read identifiers without acquiring a row lock.
+            $scheduleReference = DoctorSchedule::query()
+                ->select(['id', 'doctor_id', 'clinic_id'])
+                ->findOrFail($schedule->id);
+
+            // Lock the doctor-clinic association first.
+            $this->doctorClinicLockService->lock(
+                $scheduleReference->doctor_id,
+                $scheduleReference->clinic_id
+            );
+
+            // Lock the schedule after the association.
             $schedule = DoctorSchedule::query()
-                ->whereKey($schedule->id)
+                ->whereKey($scheduleReference->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
