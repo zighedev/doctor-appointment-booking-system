@@ -40,6 +40,11 @@ class ScheduleExceptionServiceTest extends TestCase
         $this->clinic = Clinic::factory()->create();
         $this->patient = Patient::factory()->create();
 
+        $this->doctor->clinics()->attach($this->clinic->id, [
+            'consultation_fee' => 0,
+            'is_active' => true,
+        ]);
+
         $this->schedule = new DoctorSchedule([
             'day_of_week' => 2,// Tusday
             'start_time' => '09:00',
@@ -1206,6 +1211,10 @@ class ScheduleExceptionServiceTest extends TestCase
     {
         $otherDoctor = Doctor::factory()->create();
         $otherClinic = Clinic::factory()->create();
+
+        $otherDoctor->clinics()->attach($otherClinic->id, [
+            'is_active' => true,
+        ]);
 
          $this->schedule->fill([
             'end_time' => '12:00',
