@@ -27,6 +27,8 @@ class Payment extends Model
             'payment_method' => PaymentMethod::class,
             'status' => PaymentStatus::class,
             'paid_at' => 'datetime',
+            'failed_at' => 'datetime',
+            'cancelled_at' => 'datetime',
             'refunded_at' => 'datetime',
         ];
     }

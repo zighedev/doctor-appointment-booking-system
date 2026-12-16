@@ -22,6 +22,8 @@ return new class extends Migration
             $table->string('transaction_id')->nullable()->unique();
             $table->enum('status', ["pending","paid","failed","refunded","cancelled"])->default('pending');
             $table->timestamp('paid_at')->nullable();
+            $table->timestamp('failed_at')->nullable();
+            $table->timestamp('cancelled_at')->nullable();
             $table->timestamp('refunded_at')->nullable();
             $table->timestamps();
             $table->index(['appointment_id', 'status']);
