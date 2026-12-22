@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Enums\AppointmentStatus;
 use App\Enums\AppointmentSlotStatus;
 use App\Models\Appointment;
 use App\Models\AppointmentRescheduling;
@@ -69,11 +68,7 @@ class AppointmentReschedulingService
                 ->lockForUpdate()
                 ->findOrFail($appointment->id);
 
-            if (! in_array($appointment->status, [
-                AppointmentStatus::PENDING,
-                AppointmentStatus::AWAITING_PAYMENT,
-                AppointmentStatus::CONFIRMED,
-            ], true)) {
+            if (! $appointment->canBeRescheduled()) {
                 throw ValidationException::withMessages([
                     'appointment' => 'This appointment cannot be rescheduled.',
                 ]);

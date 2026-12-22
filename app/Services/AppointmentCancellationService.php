@@ -43,9 +43,9 @@ class AppointmentCancellationService
                 ->lockForUpdate()
                 ->findOrFail($appointment->id);
 
-            if (! $appointment->canBeCancelled()) {
+            if (! $appointment->canTransitionTo(AppointmentStatus::CANCELLED)) {
                 throw ValidationException::withMessages([
-                    'appointment' => 'This appointment cannot be cancelled.',
+                    'appointment' => 'This appointment cannot be cancelled from its current status.',
                 ]);
             }
 

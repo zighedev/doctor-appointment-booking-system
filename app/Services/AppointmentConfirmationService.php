@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\AppointmentStatus;
 use App\Enums\PaymentMethod;
-use App\Enums\PaymentStatus;
 use App\Models\Appointment;
 use App\Models\AppointmentSlot;
 use App\Services\AppointmentSlotGenerator;
@@ -42,9 +41,20 @@ class AppointmentConfirmationService
 			    ->lockForUpdate()
 			    ->findOrFail($appointment->id);
 
-			if (! $appointment->canBeConfirmed()) {
+			$isFreeAppointment = (float) $appointment->consultation_fee === 0.0;
+
+			$isClinicPayment = in_array($appointment->payment_method, [
+			    PaymentMethod::CASH,
+			    PaymentMethod::CARD,
+			], true);
+
+			$nextStatus = ($isFreeAppointment || $isClinicPayment)
+			    ? AppointmentStatus::CONFIRMED
+			    : AppointmentStatus::AWAITING_PAYMENT;
+
+			if (! $appointment->canTransitionTo($nextStatus)) {
 			    throw ValidationException::withMessages([
-			        'appointment' => 'Only pending appointments can be confirmed.',
+			        'appointment' => 'This appointment cannot transition to the requested status.',
 			    ]);
 			}
 
@@ -61,13 +71,6 @@ class AppointmentConfirmationService
 			        'clinic' => 'The clinic is inactive and cannot confirm this appointment.',
 			    ]);
 			}
-
-			$isFreeAppointment = (float) $appointment->consultation_fee === 0.0;
-
-			$isClinicPayment = in_array($appointment->payment_method, [
-			    PaymentMethod::CASH,
-			    PaymentMethod::CARD,
-			], true);
 
 			$isRemotePayment = in_array($appointment->payment_method, [
 			    PaymentMethod::ONLINE,
@@ -122,9 +125,9 @@ class AppointmentConfirmationService
 		    ->lockForUpdate()
 		    ->findOrFail($appointment->id);
 
-		    if (! $appointment->canBeConfirmed()) {
+		    if (! $appointment->canTransitionTo(AppointmentStatus::REJECTED)) {
 			    throw ValidationException::withMessages([
-			        'appointment' => 'Only pending appointments can be rejected.',
+			        'appointment' => 'This appointment cannot be rejected from its current status.',
 			    ]);
 			}
 
