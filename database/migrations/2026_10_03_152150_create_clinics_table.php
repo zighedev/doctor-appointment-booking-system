@@ -44,6 +44,7 @@ return new class extends Migration
             $table->unsignedSmallInteger('cancellation_cutoff_hours')->default(2);
             $table->unsignedSmallInteger('confirmation_timeout_minutes')->default(30);
             $table->unsignedSmallInteger('payment_timeout_minutes')->default(15);
+            $table->unsignedSmallInteger('no_show_grace_period_minutes')->default(15);
 
             $table->boolean('is_active')->default(true)->comment('Whether the clinic is available in the system.');
             $table->timestamps();

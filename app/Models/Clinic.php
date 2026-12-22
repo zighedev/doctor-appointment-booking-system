@@ -33,6 +33,7 @@ class Clinic extends Model
         'cancellation_cutoff_hours',
         'confirmation_timeout_minutes',
         'payment_timeout_minutes',
+        'no_show_grace_period_minutes',
     ];
 
     protected function casts(): array
@@ -47,6 +48,7 @@ class Clinic extends Model
             'cancellation_cutoff_hours' => 'integer',
             'confirmation_timeout_minutes' => 'integer',
             'payment_timeout_minutes' => 'integer',
+            'no_show_grace_period_minutes' => 'integer',
             'is_active' => 'boolean',
         ];
     }
@@ -80,6 +82,13 @@ class Clinic extends Model
     public function staff(): HasMany
     {
         return $this->hasMany(ClinicStaff::class);
+    }
+
+    public function staffUsers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'clinic_staff')
+            ->withPivot(['is_active'])
+            ->withTimestamps();
     }
 
 
