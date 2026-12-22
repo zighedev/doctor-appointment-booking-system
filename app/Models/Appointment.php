@@ -118,6 +118,26 @@ class Appointment extends Model
         return $this->status === AppointmentStatus::REJECTED;
     }
 
+    public function isAwaitingPayment(): bool
+    {
+        return $this->status === AppointmentStatus::AWAITING_PAYMENT;
+    }
+
+    public function isCheckedIn(): bool
+    {
+        return $this->status === AppointmentStatus::CHECKED_IN;
+    }
+
+    public function isInProgress(): bool
+    {
+        return $this->status === AppointmentStatus::IN_PROGRESS;
+    }
+
+    public function isExpired(): bool
+    {
+        return $this->status === AppointmentStatus::EXPIRED;
+    }
+
     public function canBeCancelled(): bool
     {
         return in_array($this->status, [
@@ -129,6 +149,29 @@ class Appointment extends Model
     public function canBeConfirmed(): bool
     {
         return $this->isPending();
-    }    
+    }
 
+    public function isFinal(): bool
+    {
+        return $this->status->isFinal();
+    }
+
+    public function canTransitionTo(AppointmentStatus $next): bool
+    {
+        return $this->status->canTransitionTo($next);
+    }  
+
+    public function canBeRescheduled(): bool
+    {
+        return in_array($this->status, [
+            AppointmentStatus::PENDING,
+            AppointmentStatus::AWAITING_PAYMENT,
+            AppointmentStatus::CONFIRMED,
+        ], true);
+    }
+
+    public function canBeCheckedIn(): bool
+    {
+        return $this->status === AppointmentStatus::CONFIRMED;
+    }
 }

@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use App\Enums\UserGender;
@@ -70,6 +71,13 @@ class User extends Authenticatable
     public function appointmentReschedulings(): HasMany
     {
         return $this->hasMany(AppointmentRescheduling::class, 'changed_by_id');
+    }
+
+    public function clinics(): BelongsToMany
+    {
+        return $this->belongsToMany(Clinic::class, 'clinic_staff')
+            ->withPivot(['is_active'])
+            ->withTimestamps();
     }
 
 
