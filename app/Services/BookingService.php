@@ -10,6 +10,7 @@ use App\Enums\PaymentPolicy;
 use App\Enums\PaymentStatus;
 use App\Models\Appointment;
 use App\Models\AppointmentSlot;
+use App\Models\Patient;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -23,23 +24,51 @@ class BookingService
 
 
     public function createBooking(
-        User $user,
+        User $bookedBy,
         int $slotId,
         PaymentMethod $paymentMethod,
-        ?string $patientNotes = null
+        ?string $patientNotes = null,
+        ?int $patientId = null
     ): Appointment {
-        return DB::transaction(function () use ($user, $slotId, $paymentMethod, $patientNotes) {
-            if (! $user->is_active || ! $user->isPatient()) {
+        return DB::transaction(function () use (
+                $bookedBy, 
+                $slotId, 
+                $paymentMethod, 
+                $patientNotes, 
+                $patientId
+            ) {
+            
+            if (! $bookedBy->is_active) {
                 throw ValidationException::withMessages([
-                    'user' => 'Only active patients can create bookings.',
+                    'user' => 'Inactive users cannot create bookings.',
                 ]);
             }
 
-            $patient = $user->patient;
+            if ($bookedBy->isPatient()) {
+                if ($patientId !== null) {
+                    throw ValidationException::withMessages([
+                        'patient' => 'Patients can only book appointments for themselves.',
+                    ]);
+                }
 
-            if (! $patient) {
+                $patient = $bookedBy->patient;
+            } elseif ($bookedBy->isReceptionist() || $bookedBy->isAdmin()) {
+                if ($patientId === null) {
+                    throw ValidationException::withMessages([
+                        'patient' => 'A patient must be selected for this booking.',
+                    ]);
+                }
+
+                $patient = Patient::query()->with('user')->find($patientId);
+            } else {
                 throw ValidationException::withMessages([
-                    'patient' => 'Patient profile not found.',
+                    'user' => 'You are not allowed to create bookings.',
+                ]);
+            }
+
+            if (! $patient || ! $patient->user?->is_active) {
+                throw ValidationException::withMessages([
+                    'patient' => 'The selected patient is unavailable or inactive.',
                 ]);
             }
 
@@ -66,18 +95,18 @@ class BookingService
                 ->lockForUpdate()
                 ->find($slotId);
 
+            if (! $slot) {
+                throw ValidationException::withMessages([
+                    'slot' => 'The selected appointment slot does not exist.',
+                ]);
+            }
+
             if (
                 $slot->doctor_id !== $slotReference->doctor_id ||
                 $slot->clinic_id !== $slotReference->clinic_id
             ) {
                 throw ValidationException::withMessages([
                     'slot' => 'The selected appointment slot has changed. Please try again.',
-                ]);
-            }
-            
-            if (! $slot) {
-                throw ValidationException::withMessages([
-                    'slot' => 'The selected appointment slot does not exist.',
                 ]);
             }
 
@@ -125,6 +154,18 @@ class BookingService
             if (! $clinic->is_active) {
                 throw ValidationException::withMessages([
                     'clinic' => 'The clinic is inactive.',
+                ]);
+            }
+
+            if (
+                $bookedBy->isReceptionist()
+                && ! $bookedBy->clinics()
+                    ->whereKey($clinic->id)
+                    ->wherePivot('is_active', true)
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'clinic' => 'You are not authorized to create bookings for this clinic.',
                 ]);
             }
 
@@ -203,6 +244,8 @@ class BookingService
                 'expires_at' => $expiresAt,
                 'confirmed_at' => $confirmedAt,
             ]);
+
+            $appointment->bookedBy()->associate($bookedBy);
 
             $slot->appointment()->save($appointment);
 

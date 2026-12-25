@@ -11,6 +11,7 @@ use App\Enums\AppointmentSlotStatus;
 use App\Enums\BookingConfirmationMode;
 use App\Models\AppointmentSlot;
 use App\Models\Clinic;
+use App\Models\ClinicStaff;
 use App\Models\Doctor;
 use App\Models\Patient;
 use App\Models\User;
@@ -665,6 +666,297 @@ class BookingServiceTest extends TestCase
 	        $this->user,
 	        $this->slot->id,
 	        PaymentMethod::CASH
+	    );
+	}
+
+	public function test_patient_can_book_appointment_for_themselves(): void
+	{
+	    $appointment = $this->bookingService->createBooking(
+	        $this->user,
+	        $this->slot->id,
+	        PaymentMethod::CASH
+	    ); 
+
+	    $this->assertDatabaseHas('appointments', [
+	        'id' => $appointment->id,
+	        'patient_id' => $this->patient->id,
+	        'booked_by_id' => $this->user->id,
+	    ]);
+	}
+
+	public function test_patient_cannot_book_appointment_for_another_patient(): void
+	{
+	    $anotherUser = User::factory()->patient()->create([
+	        'is_active' => true,
+	    ]);
+
+	    $anotherPatient = Patient::factory()->create([
+	        'user_id' => $anotherUser->id,
+	    ]);
+
+	    $this->expectException(ValidationException::class);
+
+	    $this->bookingService->createBooking(
+	        $this->user,
+	        $this->slot->id,
+	        PaymentMethod::CASH,
+	        null,
+	        $anotherPatient->id
+	    );
+	}
+
+	public function test_receptionist_can_book_appointment_for_another_patient_in_active_clinic(): void
+	{
+	    $receptionist = User::factory()->receptionist()->create([
+	        'is_active' => true,
+	    ]);
+
+	    $staff = new ClinicStaff();
+	    $staff->user_id = $receptionist->id;
+	    $staff->clinic_id = $this->clinic->id;
+	    $staff->is_active = true;
+	    $staff->save();
+
+	    $appointment = $this->bookingService->createBooking(
+	        $receptionist,
+	        $this->slot->id,
+	        PaymentMethod::CASH,
+	        null,
+	        $this->patient->id
+	    );
+
+	    $this->assertDatabaseHas('appointments', [
+	        'id' => $appointment->id,
+	        'patient_id' => $this->patient->id,
+	        'booked_by_id' => $receptionist->id,
+	    ]);
+	}
+
+	public function test_receptionist_cannot_book_appointment_in_unassigned_clinic(): void
+	{
+	    $receptionist = User::factory()->receptionist()->create([
+	        'is_active' => true,
+	    ]);
+
+	    $anotherClinic = Clinic::factory()->create([
+	        'is_active' => true,
+	        'booking_confirmation_mode' => BookingConfirmationMode::AUTO_CONFIRM,
+	        'payment_policy' => PaymentPolicy::PAY_AT_CLINIC,
+	        'payment_methods' => ['cash', 'card'],
+	        'timezone' => 'Africa/Algiers',
+	    ]);
+
+	    $this->doctor->clinics()->attach($anotherClinic->id, [
+	        'consultation_fee' => 1000,
+	        'is_active' => true,
+	    ]);
+
+	    $anotherSlot = AppointmentSlot::factory()->create([
+	        'doctor_id' => $this->doctor->id,
+	        'clinic_id' => $anotherClinic->id,
+	        'slot_date' => '2026-12-12',
+	        'start_time' => '10:00:00',
+	        'end_time' => '10:30:00',
+	        'status' => AppointmentSlotStatus::AVAILABLE,
+	    ]);
+
+	    $this->expectException(ValidationException::class);
+
+	    $this->bookingService->createBooking(
+	        $receptionist,
+	        $anotherSlot->id,
+	        PaymentMethod::CASH,
+	        null,
+	        $this->patient->id
+	    );
+	}
+
+	public function test_receptionist_cannot_book_appointment_when_clinic_assignment_is_inactive(): void
+	{
+	    $receptionist = User::factory()->receptionist()->create([
+	        'is_active' => true,
+	    ]);
+
+	    $staff = new ClinicStaff();
+	    $staff->user_id = $receptionist->id;
+	    $staff->clinic_id = $this->clinic->id;
+	    $staff->is_active = false;
+	    $staff->save();
+
+	    $this->expectException(ValidationException::class);
+
+	    $this->bookingService->createBooking(
+	        $receptionist,
+	        $this->slot->id,
+	        PaymentMethod::CASH,
+	        null,
+	        $this->patient->id
+	    );
+	}
+
+	public function test_admin_can_book_appointment_for_another_patient(): void
+	{
+	    $admin = User::factory()->admin()->create([
+	        'is_active' => true,
+	    ]);
+
+	    $appointment = $this->bookingService->createBooking(
+	        $admin,
+	        $this->slot->id,
+	        PaymentMethod::CASH,
+	        null,
+	        $this->patient->id
+	    );
+
+	    $this->assertDatabaseHas('appointments', [
+	        'id' => $appointment->id,
+	        'patient_id' => $this->patient->id,
+	        'booked_by_id' => $admin->id,
+	    ]);
+	}
+
+	public function test_doctor_cannot_create_booking(): void
+	{
+	    $doctorUser = $this->doctor->user;
+
+	    $this->expectException(ValidationException::class);
+
+	    $this->bookingService->createBooking(
+	        $doctorUser,
+	        $this->slot->id,
+	        PaymentMethod::CASH,
+	        null,
+	        $this->patient->id
+	    );
+	}
+
+	public function test_receptionist_cannot_book_without_selecting_patient(): void
+	{
+	    $receptionist = User::factory()->receptionist()->create([
+	        'is_active' => true,
+	    ]);
+
+	    $staff = new ClinicStaff();
+	    $staff->user_id = $receptionist->id;
+	    $staff->clinic_id = $this->clinic->id;
+	    $staff->is_active = true;
+	    $staff->save();
+
+	    $this->expectException(ValidationException::class);
+
+	    $this->bookingService->createBooking(
+	        $receptionist,
+	        $this->slot->id,
+	        PaymentMethod::CASH
+	    );
+	}
+
+	public function test_admin_cannot_book_without_selecting_patient(): void
+	{
+	    $admin = User::factory()->admin()->create([
+	        'is_active' => true,
+	    ]);
+
+	    $this->expectException(ValidationException::class);
+
+	    $this->bookingService->createBooking(
+	        $admin,
+	        $this->slot->id,
+	        PaymentMethod::CASH
+	    );
+	}
+
+	public function test_receptionist_cannot_book_for_inactive_patient(): void
+	{
+	    $receptionist = User::factory()->receptionist()->create([
+	        'is_active' => true,
+	    ]);
+
+	    $staff = new ClinicStaff();
+	    $staff->user_id = $receptionist->id;
+	    $staff->clinic_id = $this->clinic->id;
+	    $staff->is_active = true;
+	    $staff->save();
+
+	    $inactivePatientUser = User::factory()->patient()->create([
+	        'is_active' => false,
+	    ]);
+
+	    $inactivePatient = Patient::factory()->create([
+	        'user_id' => $inactivePatientUser->id,
+	    ]);
+
+	    $this->expectException(ValidationException::class);
+
+	    $this->bookingService->createBooking(
+	        $receptionist,
+	        $this->slot->id,
+	        PaymentMethod::CASH,
+	        null,
+	        $inactivePatient->id
+	    );
+	}
+
+	public function test_receptionist_cannot_book_for_nonexistent_patient(): void
+	{
+	    $receptionist = User::factory()->receptionist()->create([
+	        'is_active' => true,
+	    ]);
+
+	    $staff = new ClinicStaff();
+	    $staff->user_id = $receptionist->id;
+	    $staff->clinic_id = $this->clinic->id;
+	    $staff->is_active = true;
+	    $staff->save();
+
+	    $this->expectException(ValidationException::class);
+
+	    $this->bookingService->createBooking(
+	        $receptionist,
+	        $this->slot->id,
+	        PaymentMethod::CASH,
+	        null,
+	        999999
+	    );
+	}
+
+	public function test_inactive_receptionist_cannot_create_booking(): void
+	{
+	    $receptionist = User::factory()->receptionist()->create([
+	        'is_active' => false,
+	    ]);
+
+	    $staff = new ClinicStaff();
+	    $staff->user_id = $receptionist->id;
+	    $staff->clinic_id = $this->clinic->id;
+	    $staff->is_active = true;
+	    $staff->save();
+
+	    $this->expectException(ValidationException::class);
+
+	    $this->bookingService->createBooking(
+	        $receptionist,
+	        $this->slot->id,
+	        PaymentMethod::CASH,
+	        null,
+	        $this->patient->id
+	    );
+	}
+
+	public function test_inactive_admin_cannot_create_booking(): void
+	{
+	    $admin = User::factory()->admin()->create([
+	        'is_active' => false,
+	    ]);
+
+	    $this->expectException(ValidationException::class);
+
+	    $this->bookingService->createBooking(
+	        $admin,
+	        $this->slot->id,
+	        PaymentMethod::CASH,
+	        null,
+	        $this->patient->id
 	    );
 	}
 }
