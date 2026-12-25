@@ -49,6 +49,11 @@ class Appointment extends Model
 
     // Relationships
 
+    public function bookedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
     public function cancelledBy(): BelongsTo
     {
         return $this->belongsTo(User::class);

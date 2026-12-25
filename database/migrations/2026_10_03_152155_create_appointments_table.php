@@ -17,6 +17,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('appointment_slot_id')->constrained()->restrictOnDelete();
             $table->foreignId('patient_id')->constrained()->restrictOnDelete();
+            $table->foreignId('booked_by_id')->nullable()->constrained('users')->nullOnDelete();
 
             $table->enum('status', [
                 'pending',
