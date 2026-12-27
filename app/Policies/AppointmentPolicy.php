@@ -40,13 +40,13 @@ class AppointmentPolicy
         }
 
         // Patient can view their own appointments.
-        if ($user->isPatient() && $appointment->patient?->user_id === $user->id) {
-            return true;
+        if ($user->isPatient()) {
+            return $appointment->patient_id === $user->patient?->id;
         }
 
         // Doctor can view appointments assigned to them.
-        if ($user->isDoctor() && $appointment->appointmentSlot?->doctor?->user_id === $user->id) {
-            return true;
+        if ($user->isDoctor()) {
+            return $appointment->appointmentSlot?->doctor_id === $user->doctor?->id;
         }
 
         // Receptionist can view appointments in their active clinics.
