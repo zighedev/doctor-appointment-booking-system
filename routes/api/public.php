@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\AppointmentController;
 use App\Http\Controllers\Api\ClinicController;
 use App\Http\Controllers\Api\DoctorController;
 use App\Http\Controllers\Api\ProfileController;
@@ -22,5 +23,9 @@ Route::middleware('auth:sanctum')->group(function () {
     // Doctor listing and details.
     Route::get('doctors', [DoctorController::class, 'index']);
     Route::get('doctors/{doctor}', [DoctorController::class, 'show']);
-    
+
+    // Appointment
+    Route::get('appointments', [AppointmentController::class, 'index']);
+    Route::get('appointments/{appointment}', [AppointmentController::class, 'show']);
+    Route::post('appointments', [AppointmentController::class, 'store']);
 });
