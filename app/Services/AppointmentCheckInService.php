@@ -50,7 +50,10 @@ class AppointmentCheckInService
             $clinicId = $appointment->appointmentSlot->clinic_id;
 
             $hasAccess = match (true) {
+                $user->isAdmin() => true,
+                
                 $user->isDoctor() => $user->doctor()
+                    ->whereKey($appointment->appointmentSlot->doctor_id)
                     ->whereHas('clinics', function ($query) use ($clinicId) {
                         $query->where('clinics.id', $clinicId)
                             ->where('clinic_doctor.is_active', true);

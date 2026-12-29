@@ -4,6 +4,7 @@ namespace Tests\Feature\Services\Appointments;
 
 use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
+use App\Models\Doctor;
 use App\Models\User;
 use App\Services\AppointmentCheckInService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -63,6 +64,22 @@ class AppointmentCheckInServiceTest extends TestCase
     }
 
 
+    public function test_admin_can_check_in_any_appointment(): void
+    {
+        $admin = User::factory()->admin()->create([
+            'is_active' => true,
+        ]);
+
+        $result = $this->checkInService->checkIn(
+            $this->appointment,
+            $admin
+        );
+
+        $this->assertSame(AppointmentStatus::CHECKED_IN, $result->status);
+        $this->assertNotNull($result->checked_in_at);
+        $this->assertEquals($admin->id, $result->checked_in_by_id);
+    }
+
     public function test_doctor_can_check_in_confirmed_appointment(): void
     {
         $doctorUser = $this->appointment->appointmentSlot->doctor->user;
@@ -75,6 +92,24 @@ class AppointmentCheckInServiceTest extends TestCase
         $this->assertSame(AppointmentStatus::CHECKED_IN, $result->status);
         $this->assertNotNull($result->checked_in_at);
         $this->assertEquals($doctorUser->id, $result->checked_in_by_id);
+    }
+ 
+    public function test_doctor_cannot_check_in_another_doctors_appointment(): void
+    {
+        $doctorUser = User::factory()->doctor()->create([
+            'is_active' => true,
+        ]);
+
+        $doctor = Doctor::factory()->create([
+            'user_id' => $doctorUser->id,
+        ]);
+
+        $this->expectException(ValidationException::class);
+
+        $this->checkInService->checkIn(
+            $this->appointment,
+            $doctorUser
+        );
     }
 
     public function test_receptionist_can_check_in_confirmed_appointment(): void
