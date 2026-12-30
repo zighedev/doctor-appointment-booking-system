@@ -376,12 +376,54 @@ class AppointmentResourceTest extends TestCase
             'appointment_id' => $appointment->id,
         ]);
 
+        $this->receptionistUser->clinicStaff()->forceCreate([
+            'clinic_id' => $appointment->appointmentSlot->clinic_id,
+            'is_active' => true,
+        ]);
+
         $request = request();
         $request->setUserResolver(fn () => $this->receptionistUser);
 
         $data = (new AppointmentResource($appointment->load('payments')))->resolve($request);
 
         $this->assertCount(1, $data['payments']);
+    }
+
+    public function test_receptionist_cannot_view_payments_from_another_clinic(): void
+    {
+        $appointment = Appointment::factory()->create();
+
+        Payment::factory()->create([
+            'appointment_id' => $appointment->id,
+        ]);
+
+        $request = request();
+        $request->setUserResolver(fn () => $this->receptionistUser);
+
+        $data = (new AppointmentResource($appointment->load('payments')))->resolve($request);
+
+        $this->assertArrayNotHasKey('payments', $data);
+    }
+
+    public function test_receptionist_cannot_view_payments_with_inactive_clinic_membership(): void
+    {
+        $appointment = Appointment::factory()->create();
+
+        Payment::factory()->create([
+            'appointment_id' => $appointment->id,
+        ]);
+
+        $this->receptionistUser->clinicStaff()->forceCreate([
+            'clinic_id' => $appointment->appointmentSlot->clinic_id,
+            'is_active' => false,
+        ]);
+
+        $request = request();
+        $request->setUserResolver(fn () => $this->receptionistUser);
+
+        $data = (new AppointmentResource($appointment->load('payments')))->resolve($request);
+
+        $this->assertArrayNotHasKey('payments', $data);
     }
 
     public function test_patient_cannot_view_another_patient_payments(): void

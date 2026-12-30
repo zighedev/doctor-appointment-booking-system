@@ -142,7 +142,15 @@ class AppointmentResource extends JsonResource
     private function canViewPayments(?User $user): bool
     {
         return $user?->isAdmin()
-            || $user?->isReceptionist()
+            || (
+                $user?->isReceptionist()
+                && $this->relationLoaded('appointmentSlot')
+                && $this->appointmentSlot
+                && $user->clinicStaff()
+                    ->where('is_active', true)
+                    ->where('clinic_id', $this->appointmentSlot->clinic_id)
+                    ->exists()
+            )
             || (
                 $user?->isPatient()
                 && $this->relationLoaded('patient')
