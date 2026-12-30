@@ -21,7 +21,6 @@ class AppointmentControllerTest extends TestCase
 {
     use RefreshDatabase;
 
-
     private User $patientUser;
     private User $doctorUser;
     private User $receptionistUser;
@@ -51,6 +50,8 @@ class AppointmentControllerTest extends TestCase
 
         $this->doctor = Doctor::factory()->create([
             'user_id' => $this->doctorUser->id,
+            'is_verified' => true,
+            'is_accepting_appointments' => true,
         ]);
 
         $this->patient = Patient::factory()->create([
@@ -1279,5 +1280,1287 @@ class AppointmentControllerTest extends TestCase
             ]);
 
         $response->assertForbidden();
+    }
+
+
+    // Cancel
+    public function test_patient_can_cancel_own_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $response = $this->actingAs($this->patientUser)->postJson(
+            "/api/appointments/{$appointment->id}/cancel"
+        );
+
+        $response->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::CANCELLED->value);
+    }
+
+    public function test_patient_cannot_cancel_another_patient_appointment(): void
+    {
+        $anotherPatient = Patient::factory()->create();
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $anotherPatient->id,
+        ]);
+
+        $response = $this->actingAs($this->patientUser)->postJson(
+            "/api/appointments/{$appointment->id}/cancel"
+        );
+
+        $response->assertForbidden();
+    }
+
+    public function test_patient_can_cancel_appointment_with_reason(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $response = $this->actingAs($this->patientUser)->postJson(
+            "/api/appointments/{$appointment->id}/cancel",
+            ['cancellation_reason' => 'Patient requested cancellation']
+        );
+
+        $response->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::CANCELLED->value)
+            ->assertJsonPath('data.cancellation_reason', 'Patient requested cancellation');
+    }
+
+    public function test_guest_cannot_cancel_appointment(): void
+    {
+        $appointment = Appointment::factory()->create();
+
+        $response = $this->postJson(
+            "/api/appointments/{$appointment->id}/cancel"
+        );
+
+        $response->assertUnauthorized();
+    }
+
+    public function test_inactive_patient_cannot_cancel_appointment(): void
+    {
+        $this->patientUser->is_active = false;
+        $this->patientUser->save();
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+        ]);
+
+        $response = $this->actingAs($this->patientUser)->postJson(
+            "/api/appointments/{$appointment->id}/cancel"
+        );
+
+        $response->assertForbidden();
+    }
+
+    public function test_doctor_can_cancel_assigned_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $response = $this->actingAs($this->doctorUser)->postJson(
+            "/api/appointments/{$appointment->id}/cancel"
+        );
+
+        $response->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::CANCELLED->value);
+    }
+
+    public function test_doctor_cannot_cancel_another_doctor_appointment(): void
+    {
+        $otherDoctor = Doctor::factory()->create();
+        $clinic = Clinic::factory()->create();
+
+        $otherDoctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $otherDoctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $response = $this->actingAs($this->doctorUser)->postJson(
+            "/api/appointments/{$appointment->id}/cancel"
+        );
+
+        $response->assertForbidden();
+    }
+
+    public function test_receptionist_can_cancel_appointment_in_active_clinic(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->receptionistUser->clinics()->attach($clinic->id, [
+            'is_active' => true,
+        ]);
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $response = $this->actingAs($this->receptionistUser)->postJson(
+            "/api/appointments/{$appointment->id}/cancel"
+        );
+
+        $response->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::CANCELLED->value);
+    }
+
+    public function test_receptionist_cannot_cancel_appointment_in_unassigned_clinic(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $response = $this->actingAs($this->receptionistUser)->postJson(
+            "/api/appointments/{$appointment->id}/cancel"
+        );
+
+        $response->assertForbidden();
+    }
+
+    public function test_admin_can_cancel_any_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $response = $this->actingAs($this->adminUser)->postJson(
+            "/api/appointments/{$appointment->id}/cancel"
+        );
+
+        $response->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::CANCELLED->value);
+    }
+
+    public function test_cancel_rejects_non_string_reason(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $response = $this->actingAs($this->patientUser)->postJson(
+            "/api/appointments/{$appointment->id}/cancel",
+            ['cancellation_reason' => ['invalid']]
+        );
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('cancellation_reason');
+    }
+
+    public function test_cancel_returns_not_found_for_nonexistent_appointment(): void
+    {
+        $response = $this->actingAs($this->adminUser)->postJson(
+            '/api/appointments/999999/cancel'
+        );
+
+        $response->assertNotFound();
+    }
+
+
+    // Confirm
+    public function test_patient_cannot_confirm_appointment(): void
+    {
+        $appointment = Appointment::factory()->create();
+
+        $this->actingAs($this->patientUser)
+            ->postJson("/api/appointments/{$appointment->id}/confirm")
+            ->assertForbidden();
+    }
+
+    public function test_assigned_doctor_can_confirm_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'payment_method' => PaymentMethod::CASH->value,
+            'consultation_fee' => 1000,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/confirm")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::CONFIRMED->value);
+    }
+
+    public function test_receptionist_can_confirm_appointment_in_active_clinic(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $this->receptionistUser->clinicStaff()->forceCreate([
+            'clinic_id' => $clinic->id,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'payment_method' => PaymentMethod::CASH->value,
+            'consultation_fee' => 1000,
+        ]);
+
+        $this->actingAs($this->receptionistUser)
+            ->postJson("/api/appointments/{$appointment->id}/confirm")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::CONFIRMED->value);
+    }
+
+    public function test_admin_can_confirm_any_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'payment_method' => PaymentMethod::CASH->value,
+            'consultation_fee' => 1000,
+        ]);
+
+        $this->actingAs($this->adminUser)
+            ->postJson("/api/appointments/{$appointment->id}/confirm")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::CONFIRMED->value);
+    }
+
+    public function test_guest_cannot_confirm_appointment(): void
+    {
+        $appointment = Appointment::factory()->create();
+
+        $this->postJson("/api/appointments/{$appointment->id}/confirm")
+            ->assertUnauthorized();
+    }
+
+    // Reject
+    public function test_patient_cannot_reject_appointment(): void
+    {
+        $appointment = Appointment::factory()->create();
+
+        $this->actingAs($this->patientUser)
+            ->postJson("/api/appointments/{$appointment->id}/reject")
+            ->assertForbidden();
+    }
+
+    public function test_assigned_doctor_can_reject_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'payment_method' => PaymentMethod::CASH->value,
+            'consultation_fee' => 1000,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/reject", [
+                'rejection_reason' => 'Doctor unavailable.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::REJECTED->value)
+            ->assertJsonPath('data.rejection_reason', 'Doctor unavailable.');
+    }
+
+    public function test_receptionist_can_reject_appointment_in_active_clinic(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $this->receptionistUser->clinicStaff()->forceCreate([
+            'clinic_id' => $clinic->id,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'payment_method' => PaymentMethod::CASH->value,
+            'consultation_fee' => 1000,
+        ]);
+
+        $this->actingAs($this->receptionistUser)
+            ->postJson("/api/appointments/{$appointment->id}/reject")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::REJECTED->value);
+    }
+
+    public function test_admin_can_reject_any_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'payment_method' => PaymentMethod::CASH->value,
+            'consultation_fee' => 1000,
+        ]);
+
+        $this->actingAs($this->adminUser)
+            ->postJson("/api/appointments/{$appointment->id}/reject")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::REJECTED->value);
+    }
+
+    public function test_rejection_reason_must_be_a_string(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'payment_method' => PaymentMethod::CASH->value,
+            'consultation_fee' => 1000,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/reject", [
+                'rejection_reason' => ['invalid'],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('rejection_reason');
+    }
+
+    public function test_rejection_reason_is_optional(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'payment_method' => PaymentMethod::CASH->value,
+            'consultation_fee' => 1000,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/reject")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::REJECTED->value)
+            ->assertJsonPath('data.rejection_reason', null);
+    }
+
+    public function test_guest_cannot_reject_appointment(): void
+    {
+        $appointment = Appointment::factory()->create();
+
+        $this->postJson("/api/appointments/{$appointment->id}/reject")
+            ->assertUnauthorized();
+    }
+
+    // CheckIn
+    public function test_assigned_doctor_can_check_in_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'status' => AppointmentStatus::CONFIRMED->value,
+            'payment_method' => PaymentMethod::CASH->value,
+            'consultation_fee' => 1000,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/check-in")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::CHECKED_IN->value);
+    }
+
+    public function test_patient_cannot_check_in_appointment(): void
+    {
+        $appointment = Appointment::factory()->create();
+
+        $this->actingAs($this->patientUser)
+            ->postJson("/api/appointments/{$appointment->id}/check-in")
+            ->assertForbidden();
+    }
+
+    public function test_receptionist_can_check_in_appointment_in_active_clinic(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $this->receptionistUser->clinicStaff()->forceCreate([
+            'clinic_id' => $clinic->id,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'status' => AppointmentStatus::CONFIRMED->value,
+        ]);
+
+        $this->actingAs($this->receptionistUser)
+            ->postJson("/api/appointments/{$appointment->id}/check-in")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::CHECKED_IN->value,);
+    }
+
+    public function test_receptionist_cannot_check_in_appointment_in_inactive_clinic(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->receptionistUser->clinicStaff()->forceCreate([
+            'clinic_id' => $clinic->id,
+            'is_active' => false,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'status' => AppointmentStatus::CONFIRMED->value,
+        ]);
+
+        $this->actingAs($this->receptionistUser)
+            ->postJson("/api/appointments/{$appointment->id}/check-in")
+            ->assertForbidden();
+    }
+
+    public function test_admin_can_check_in_any_appointment(): void
+    {
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::CONFIRMED->value,
+        ]);
+
+        $slot = $appointment->appointmentSlot;
+
+        $slot->doctor->clinics()->attach($slot->clinic_id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->adminUser)
+            ->postJson("/api/appointments/{$appointment->id}/check-in")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::CHECKED_IN->value);
+    }
+
+    public function test_inactive_admin_cannot_check_in_appointment(): void
+    {
+        $admin = User::factory()->admin()->create([
+            'is_active' => false,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::CONFIRMED->value,
+        ]);
+
+        $slot = $appointment->appointmentSlot;
+
+        $slot->doctor->clinics()->attach($slot->clinic_id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->postJson("/api/appointments/{$appointment->id}/check-in")
+            ->assertForbidden();
+    }
+
+    public function test_guest_cannot_check_in_appointment(): void
+    {
+        $appointment = Appointment::factory()->create();
+
+        $this->postJson("/api/appointments/{$appointment->id}/check-in")
+            ->assertUnauthorized();
+    }
+
+    // Start
+    public function test_assigned_doctor_can_start_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'status' => AppointmentStatus::CHECKED_IN->value,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/start")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::IN_PROGRESS->value);
+    }
+
+    public function test_doctor_cannot_start_another_doctors_appointment(): void
+    {
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::CHECKED_IN->value,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/start")
+            ->assertForbidden();
+    }
+
+    public function test_inactive_doctor_cannot_start_appointment(): void
+    {
+        $this->doctorUser->is_active = false;
+        $this->doctorUser->save();
+
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'status' => AppointmentStatus::CHECKED_IN->value,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/start")
+            ->assertForbidden();
+    }
+
+    public function test_doctor_cannot_start_appointment_in_inactive_clinic_association(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => false,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'status' => AppointmentStatus::CHECKED_IN->value,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/start")
+            ->assertForbidden();
+    }
+
+    public function test_patient_cannot_start_appointment(): void
+    {
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::CHECKED_IN->value,
+        ]);
+
+        $this->actingAs($this->patientUser)
+            ->postJson("/api/appointments/{$appointment->id}/start")
+            ->assertForbidden();
+    }
+
+    public function test_receptionist_cannot_start_appointment(): void
+    {
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::CHECKED_IN->value,
+        ]);
+
+        $this->actingAs($this->receptionistUser)
+            ->postJson("/api/appointments/{$appointment->id}/start")
+            ->assertForbidden();
+    }
+
+    public function test_admin_cannot_start_appointment(): void
+    {
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::CHECKED_IN->value,
+        ]);
+
+        $this->actingAs($this->adminUser)
+            ->postJson("/api/appointments/{$appointment->id}/start")
+            ->assertForbidden();
+    }
+
+    public function test_guest_cannot_start_appointment(): void
+    {
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::CHECKED_IN->value,
+        ]);
+
+        $this->postJson("/api/appointments/{$appointment->id}/start")
+            ->assertUnauthorized();
+    }
+
+    // Complete
+    public function test_assigned_doctor_can_complete_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'status' => AppointmentStatus::IN_PROGRESS->value,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/complete",[
+                'doctor_notes' => 'Consultation completed successfully.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::COMPLETED->value)
+            ->assertJsonPath('data.doctor_notes', 'Consultation completed successfully.');
+    }
+
+    public function test_doctor_cannot_complete_another_doctors_appointment(): void
+    {
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::IN_PROGRESS->value,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/complete")
+            ->assertForbidden();
+    }
+
+    public function test_inactive_doctor_cannot_complete_appointment(): void
+    {
+        $this->doctorUser->is_active = false;
+        $this->doctorUser->save();
+
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'status' => AppointmentStatus::IN_PROGRESS->value,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/complete")
+            ->assertForbidden();
+    }
+
+    public function test_doctor_cannot_complete_appointment_in_inactive_clinic_association(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => false,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+            'status' => AppointmentStatus::IN_PROGRESS->value,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/complete")
+            ->assertForbidden();
+    }
+
+    public function test_patient_cannot_complete_appointment(): void
+    {
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::IN_PROGRESS->value,
+        ]);
+
+        $this->actingAs($this->patientUser)
+            ->postJson("/api/appointments/{$appointment->id}/complete")
+            ->assertForbidden();
+    }
+
+    public function test_receptionist_cannot_complete_appointment(): void
+    {
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::IN_PROGRESS->value,
+        ]);
+
+        $this->actingAs($this->receptionistUser)
+            ->postJson("/api/appointments/{$appointment->id}/complete")
+            ->assertForbidden();
+    }
+
+    public function test_admin_cannot_complete_appointment(): void
+    {
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::IN_PROGRESS->value,
+        ]);
+
+        $this->actingAs($this->adminUser)
+            ->postJson("/api/appointments/{$appointment->id}/complete")
+            ->assertForbidden();
+    }
+
+    public function test_guest_cannot_complete_appointment(): void
+    {
+        $appointment = Appointment::factory()->create([
+            'status' => AppointmentStatus::IN_PROGRESS->value,
+        ]);
+
+        $this->postJson("/api/appointments/{$appointment->id}/complete")
+            ->assertUnauthorized();
+    }
+
+    // Reschedule
+    public function test_patient_can_reschedule_own_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '09:00',
+            'end_time' => '09:30',
+        ]);
+
+        $newSlot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '11:00',
+            'end_time' => '11:30',
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $this->actingAs($this->patientUser)
+            ->postJson("/api/appointments/{$appointment->id}/reschedule", [
+                'new_slot_id' => $newSlot->id,
+            ])
+            ->assertOk();
+    }
+
+    public function test_patient_cannot_reschedule_another_patient_appointment(): void
+    {
+        $anotherPatient = Patient::factory()->create();
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $anotherPatient->id,
+        ]);
+
+        $response = $this->actingAs($this->patientUser)->postJson(
+            "/api/appointments/{$appointment->id}/reschedule"
+        );
+
+        $response->assertForbidden();
+    }
+
+    public function test_patient_can_reschedule_appointment_with_reason(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '09:00',
+            'end_time' => '09:30',
+        ]);
+
+        $newSlot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '11:00',
+            'end_time' => '11:30',
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $response = $this->actingAs($this->patientUser)->postJson(
+            "/api/appointments/{$appointment->id}/reschedule", [
+                'new_slot_id' => $newSlot->id,
+                'reason' => 'Patient requested rescheduling',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.reschedulings.0.reason', 'Patient requested rescheduling');
+    }
+
+    public function test_doctor_can_reschedule_assigned_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '09:00',
+            'end_time' => '09:30',
+        ]);
+
+        $newSlot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '11:00',
+            'end_time' => '11:30',
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/reschedule", [
+                'new_slot_id' => $newSlot->id,
+            ])
+            ->assertOk();
+    }
+
+    public function test_doctor_cannot_reschedule_another_doctor_appointment(): void
+    {
+        $otherDoctor = Doctor::factory()->create();
+        $clinic = Clinic::factory()->create();
+
+        $otherDoctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $otherDoctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '09:00',
+            'end_time' => '09:30',
+        ]);
+
+        $newSlot = AppointmentSlot::factory()->create([
+            'doctor_id' => $otherDoctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '11:00',
+            'end_time' => '11:30',
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'patient_id' => $this->patient->id,
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $this->actingAs($this->doctorUser)
+            ->postJson("/api/appointments/{$appointment->id}/reschedule", [
+                'new_slot_id' => $newSlot->id,
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_receptionist_can_reschedule_appointment_in_active_clinic(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $this->receptionistUser->clinicStaff()->forceCreate([
+            'clinic_id' => $clinic->id,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '09:00',
+            'end_time' => '09:30',
+        ]);
+
+        $newSlot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '11:00',
+            'end_time' => '11:30',
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $this->actingAs($this->receptionistUser)
+            ->postJson("/api/appointments/{$appointment->id}/reschedule", [
+                'new_slot_id' => $newSlot->id,
+            ])
+            ->assertOk();
+    }
+
+    public function test_receptionist_cannot_reschedule_appointment_in_inactive_clinic(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $this->receptionistUser->clinicStaff()->forceCreate([
+            'clinic_id' => $clinic->id,
+            'is_active' => false,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '09:00',
+            'end_time' => '09:30',
+        ]);
+
+        $newSlot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '11:00',
+            'end_time' => '11:30',
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $this->actingAs($this->receptionistUser)
+            ->postJson("/api/appointments/{$appointment->id}/reschedule", [
+                'new_slot_id' => $newSlot->id,
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_admin_can_reschedule_any_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '09:00',
+            'end_time' => '09:30',
+        ]);
+
+        $newSlot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '11:00',
+            'end_time' => '11:30',
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $this->actingAs($this->adminUser)
+            ->postJson("/api/appointments/{$appointment->id}/reschedule", [
+                'new_slot_id' => $newSlot->id,
+            ])
+            ->assertOk();
+    }
+
+    public function test_inactive_admin_cannot_reschedule_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+        
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '09:00',
+            'end_time' => '09:30',
+        ]);
+
+        $newSlot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '11:00',
+            'end_time' => '11:30',
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $this->adminUser->is_active = false;
+        $this->adminUser->save();
+
+        $this->actingAs($this->adminUser)
+            ->postJson("/api/appointments/{$appointment->id}/reschedule", [
+                'new_slot_id' => $newSlot->id,
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_guest_cannot_reschedule_appointment(): void
+    {
+        $clinic = Clinic::factory()->create();
+
+        $this->doctor->clinics()->attach($clinic->id, [
+            'consultation_fee' => 1000,
+            'is_active' => true,
+        ]);
+        
+        $slot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '09:00',
+            'end_time' => '09:30',
+        ]);
+
+        $newSlot = AppointmentSlot::factory()->create([
+            'doctor_id' => $this->doctor->id,
+            'clinic_id' => $clinic->id,
+            'start_time' => '11:00',
+            'end_time' => '11:30',
+        ]);
+
+        $appointment = Appointment::factory()->create([
+            'appointment_slot_id' => $slot->id,
+        ]);
+
+        $this->adminUser->is_active = false;
+        $this->adminUser->save();
+
+        $this->postJson("/api/appointments/{$appointment->id}/reschedule", [
+                'new_slot_id' => $newSlot->id,
+            ])
+            ->assertUnauthorized();
     }
 }
