@@ -28,4 +28,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('appointments', [AppointmentController::class, 'index']);
     Route::get('appointments/{appointment}', [AppointmentController::class, 'show']);
     Route::post('appointments', [AppointmentController::class, 'store']);
+    Route::post('appointments/{appointment}/cancel', [AppointmentController::class, 'cancel']);
+    Route::post('appointments/{appointment}/confirm', [AppointmentController::class, 'confirm']);
+    Route::post('appointments/{appointment}/reject', [AppointmentController::class, 'reject']);
+    Route::post('appointments/{appointment}/check-in', [AppointmentController::class,'checkIn']);
+    Route::post('appointments/{appointment}/start', [AppointmentController::class,'start']);
+    Route::post('appointments/{appointment}/complete', [AppointmentController::class, 'complete']);
+    Route::post('appointments/{appointment}/reschedule', [AppointmentController::class, 'reschedule']);
 });
